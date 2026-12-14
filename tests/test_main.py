@@ -49,27 +49,107 @@ class JobSelectionTests(unittest.TestCase):
         self.assertEqual(self.history.read_text(encoding="utf-8"), old_history)
         self.telegram.assert_not_called()
 
-    def test_digest_keeps_six_job_limit_and_only_marks_selected_jobs_seen(self):
-        jobs = [
-            job(f"Fresh vacancy {index}", f"https://example.test/jobs/{index}")
-            for index in range(7)
-        ]
-
+    def run_digest(self):
         with (
-            patch.object(bot, "collect_greenjobs", return_value=jobs),
-            patch.object(bot, "collect_isep", return_value=[]),
             patch.object(bot, "BOT_TOKEN", "test-token"),
-            patch.object(bot, "CHAT_ID", "test-chat"),
+            patch.object(bot, "CHAT_ID", "@careers"),
             patch("sys.argv", ["src/main.py"]),
         ):
-            self.assertEqual(bot.main(), 0)
+            return bot.main()
 
-        self.telegram.assert_called_once()
-        digest = self.telegram.call_args.args[0]
-        for item in jobs[:6]:
-            self.assertIn(item["link"], digest)
-        self.assertNotIn(jobs[6]["link"], digest)
+    def mock_jobs(self, count):
+        jobs = [
+            job(f"Fresh vacancy {index}", f"https://example.test/jobs/{index}/")
+            for index in range(count)
+        ]
+        self.enterContext(patch.object(bot, "collect_greenjobs", return_value=jobs))
+        self.enterContext(patch.object(bot, "collect_isep", return_value=[]))
+        self.enterContext(patch.object(bot.time, "sleep"))
+        self.telegram.side_effect = [
+            {"chat": {"type": "channel", "username": "careers"}, "message_id": number}
+            for number in range(101, 105)
+        ]
+        return jobs
+
+    def test_delivers_twenty_jobs_four_pages_and_leaves_overflow_unseen(self):
+        jobs = self.mock_jobs(22)
+        with patch.object(bot, "telegram_request") as api:
+            self.assertEqual(self.run_digest(), 0)
+
+        calls = self.telegram.call_args_list
+        self.assertEqual(len(calls), 4)
+        for index, params in enumerate(calls):
+            text = params.args[0]
+            self.assertIn(f"Сторінка {index + 1}/4", text)
+            self.assertIn(f"{index * 5 + 1}–{index * 5 + 5} із 20", text)
+            self.assertEqual(params.kwargs["silent"], index > 0)
+            self.assertLessEqual(bot.telegram_length(text), bot.MESSAGE_LIMIT)
+            for item in jobs[index * 5:index * 5 + 5]:
+                self.assertIn(item["link"], text)
+            self.assertEqual(text.count("Переглянути вакансію"), 5)
+            if index:
+                self.assertEqual(
+                    params.kwargs["keyboard"]["inline_keyboard"][0][0]["url"],
+                    "https://t.me/careers/101",
+                )
+        api.assert_called_once_with("editMessageReplyMarkup", {
+            "chat_id": "@careers",
+            "message_id": 101,
+            "reply_markup": {"inline_keyboard": [[
+                {"text": f"{number} →", "url": f"https://t.me/careers/{number + 100}"}
+                for number in range(2, 5)
+            ]]},
+        })
         self.assertEqual(
             set(json.loads(self.history.read_text(encoding="utf-8"))),
-            {job_key(item) for item in jobs[:6]},
+            {job_key(item) for item in jobs[:20]},
         )
+
+    def test_failed_second_page_does_not_mark_unsent_jobs(self):
+        jobs = self.mock_jobs(8)
+        self.telegram.side_effect = [
+            {"chat": {"type": "channel", "id": -100123456}, "message_id": 101},
+            RuntimeError("Telegram unavailable"),
+        ]
+        with patch.object(bot, "telegram_request") as api:
+            with self.assertRaisesRegex(RuntimeError, "Telegram unavailable"):
+                self.run_digest()
+        api.assert_not_called()
+        self.assertEqual(
+            set(json.loads(self.history.read_text(encoding="utf-8"))),
+            {job_key(item) for item in jobs[:5]},
+        )
+
+    def test_no_jobs_sends_only_status(self):
+        self.mock_jobs(0)
+        with patch.object(bot, "telegram_request") as api:
+            self.assertEqual(self.run_digest(), 0)
+        api.assert_not_called()
+        self.telegram.assert_called_once()
+        self.assertIn("нових відповідних вакансій не знайдено", self.telegram.call_args.args[0])
+        self.assertFalse(self.history.exists())
+
+    def test_preview_through_main_renders_escapes_and_omits_unknown_details(self):
+        new = job("Climate <Research> & Policy", "https://example.test/?x=1&y=2")
+        new.update(location="Cambridge", summary="Climate <Research> & Policy: " + "🌱" * 150)
+        with (
+            patch.object(bot, "collect_greenjobs", return_value=[new]),
+            patch.object(bot, "collect_isep", return_value=[]),
+            patch("sys.argv", ["src/main.py", "--preview"]),
+        ):
+            self.assertEqual(bot.main(), 0)
+        output = self.output.getvalue()
+        self.assertIn("1–1 із 1 · Сторінка 1/1", output)
+        self.assertIn("Climate <Research> & Policy\nCambridge\n🌱", output)
+        self.assertIn(new["link"], output)
+        self.assertIn("…", output)
+        self.assertNotIn("None", output)
+        self.telegram.assert_not_called()
+        self.assertFalse(self.history.exists())
+
+    def test_private_channel_and_unsupported_chat_links(self):
+        self.assertEqual(
+            bot.message_link({"chat": {"type": "channel", "id": -100123456}, "message_id": 8}),
+            "https://t.me/c/123456/8",
+        )
+        self.assertIsNone(bot.message_link({"chat": {"type": "private", "id": 123}, "message_id": 8}))
