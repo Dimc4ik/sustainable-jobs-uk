@@ -19,3 +19,11 @@ TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=@channel python3 src/main.py
 ```
 
 GitHub Actions запускає скрипт щогодини, а він публікує лише в інтервалі 08:00–08:09 за `Europe/London`, тому перехід на літній/зимовий час враховується автоматично.
+
+## Локальний предпросмотр
+
+Щоб отримати кандидатів без публікації в Telegram:
+
+```bash
+python3 src/main.py --preview
+```

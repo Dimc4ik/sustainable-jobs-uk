@@ -17,21 +17,23 @@ CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 SEEN_PATH = os.environ.get("SEEN_PATH", "seen.json")
 LONDON = ZoneInfo("Europe/London")
 QUERIES = [
-    "UK sustainability jobs entry level OR junior OR graduate",
-    "UK ESG jobs assistant OR analyst OR coordinator",
-    "UK climate jobs graduate OR junior OR assistant",
-    "UK environmental jobs entry level OR graduate",
-    "UK renewable energy jobs graduate OR junior",
-    "UK green finance jobs junior OR analyst",
-    "UK CSR responsible business jobs assistant OR graduate",
+    'UK "sustainability coordinator" job',
+    'UK "sustainability analyst" junior OR graduate',
+    'UK "ESG analyst" junior OR graduate',
+    'UK "environmental assistant" job',
+    'UK "climate" "project assistant" job',
+    'UK "graduate sustainability" programme OR scheme',
+    'UK "renewable energy" graduate vacancy OR job',
+    'UK "environmental consultant" graduate job',
+    'UK "sustainability officer" junior OR assistant',
 ]
 BEGINNER = ("entry level", "entry-level", "junior", "graduate", "intern", "internship", "assistant", "trainee", "apprentice")
-BLOCKED = ("senior", "lead", "director", "head of", "principal", "manager")
+BLOCKED = ("senior", "lead", "director", "head of", "principal", "manager", "professor", "tenure-track", "faculty")
 JOB_TERMS = ("job", "jobs", "vacancy", "vacancies", "role", "roles", "career", "careers", "apply", "position", "recruit", "apprenticeship", "internship", "graduate scheme")
 SUSTAINABILITY_TERMS = ("sustainab", "esg", "climate", "environment", "renewable", "green job", "carbon", "net zero", "biodiversity", "energy transition", "csr", "circular economy")
 NEWS_TERMS = ("minimum wage", "salary", "salaries", "survey", "crisis", "worklessness", "disappearing", "drop by", "lowest level", "can't find", "average", "ai rise", "ai is", "study finds", "graduates struggle", "unemployment", "insider advice", "future-proof", "young britons", "employers call")
-ROLE_TERMS = ("analyst", "assistant", "coordinator", "consultant", "officer", "engineer", "intern", "internship", "trainee", "apprentice", "researcher", "specialist", "advisor", "adviser", "graduate programme", "graduate scheme", "project officer", "project assistant")
-GUIDE_TERMS = ("careers in", "career tips", "career advice", "tips for students", "find a graduate job", "how to work in", "future careers")
+ROLE_TERMS = ("analyst", "assistant", "coordinator", "consultant", "officer", "engineer", "researcher", "specialist", "advisor", "adviser", "graduate programme", "graduate scheme", "project officer", "project assistant")
+GUIDE_TERMS = ("careers in", "career tips", "career advice", "tips for students", "find a graduate job", "how to work in", "future careers", "how ", "what ", "why ", "driving the", "pathways")
 UK_TERMS = ("uk", "united kingdom", "england", "scotland", "wales", "london", "manchester", "bristol", "birmingham")
 warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
 
