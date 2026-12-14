@@ -16,6 +16,7 @@ BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 SEEN_PATH = os.environ.get("SEEN_PATH", "seen.json")
 LONDON = ZoneInfo("Europe/London")
+HEADERS = {"User-Agent": "SustainableCareersUK/1.0 (+https://github.com/Dimc4ik/sustainable-jobs-uk)"}
 QUERIES = [
     'UK "sustainability coordinator" job',
     'UK "sustainability analyst" junior OR graduate',
@@ -47,34 +48,69 @@ def clean(text):
     return " ".join(BeautifulSoup(text or "", "html.parser").get_text(" ").split())
 
 
+def collect_greenjobs():
+    response = requests.get("https://www.greenjobs.co.uk/uk/jobs/", headers=HEADERS, timeout=30)
+    response.raise_for_status()
+    soup = BeautifulSoup(response.text, "html.parser")
+    data = soup.find("script", id="gj-data")
+    if not data:
+        return []
+    jobs = json.loads(data.string or "{}").get("jobs", [])
+    result = []
+    for job in jobs:
+        title = clean(job.get("title", ""))
+        level = clean(job.get("level", ""))
+        text = f"{title} {job.get('summary', '')} {' '.join(job.get('sectors', []))}".lower()
+        early = "graduate" in level.lower() or "early career" in level.lower() or any(word in text for word in ("junior", "trainee", "assistant", "intern", "apprentice", "entry-level"))
+        if not early or any(word in title.lower() for word in BLOCKED) or not any(word in text for word in SUSTAINABILITY_TERMS):
+            continue
+        job_id = str(job.get("id", "")).split(":")[-1]
+        result.append({"title": title, "summary": clean(job.get("summary", "")), "link": f"https://www.greenjobs.co.uk/uk/jobs/gj-{job_id}/", "source": "GreenJobs UK"})
+    return result
+
+
+def collect_isep():
+    response = requests.get("https://www.isepjobs.org/jobs", headers=HEADERS, timeout=30)
+    response.raise_for_status()
+    soup = BeautifulSoup(response.text, "html.parser")
+    result = []
+    for anchor in soup.select('a[href^="/job/"]'):
+        title = clean(anchor.get_text(" "))
+        if not any(word in title.lower() for word in ("junior", "graduate", "assistant", "intern", "trainee", "apprentice", "entry")):
+            continue
+        card = anchor.find_parent(class_=lambda value: value and "job-teaser" in (" ".join(value) if isinstance(value, list) else value))
+        result.append({"title": title, "summary": clean(card.get_text(" ") if card else title), "link": "https://www.isepjobs.org" + anchor["href"], "source": "ISEP Jobs"})
+    return result
+
+
 def collect():
     items = {}
-    for query in QUERIES:
-        for entry in feedparser.parse(rss_url(query)).entries:
-            title = clean(entry.get("title", ""))
-            summary = clean(entry.get("summary", ""))
-            searchable = f"{title} {summary}".lower()
-            title_lower = title.lower()
-            if not any(word in searchable for word in BEGINNER):
-                continue
-            if not any(word in title_lower for word in JOB_TERMS) or not any(word in title_lower for word in ROLE_TERMS):
-                continue
-            if not any(word in title_lower for word in SUSTAINABILITY_TERMS):
-                continue
-            if any(word in title_lower for word in NEWS_TERMS):
-                continue
-            if any(phrase in title_lower for phrase in GUIDE_TERMS):
-                continue
-            if "united states" in searchable or "stanford" in searchable:
-                continue
-            if not any(word in searchable for word in UK_TERMS):
-                continue
-            if any(word in title_lower for word in BLOCKED):
-                continue
-            link = entry.get("link", "")
-            key = hashlib.sha256((title.lower() + link).encode()).hexdigest()
-            items[key] = {"title": title, "summary": summary, "link": link}
-    return list(items.items())[:12]
+    for source in (collect_greenjobs, collect_isep):
+        try:
+            entries = source()
+        except requests.RequestException as error:
+            print(f"Source unavailable: {source.__name__}: {error}")
+            continue
+        for item in entries:
+            key = hashlib.sha256((item["title"].lower() + item["link"]).encode()).hexdigest()
+            items[key] = item
+    return list(items.items())[:20]
+
+
+def telegram(text):
+    payload = {"chat_id": CHAT_ID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
+    for attempt in range(1, 4):
+        try:
+            response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json=payload, timeout=30)
+            if not response.ok:
+                print(f"Telegram API error {response.status_code}: {response.text}")
+            response.raise_for_status()
+            return
+        except requests.RequestException as error:
+            if attempt == 3:
+                raise
+            print(f"Telegram connection attempt {attempt} failed: {error}; retrying")
+            time.sleep(attempt * 5)
 
 
 def main():
@@ -123,20 +159,7 @@ def main():
         lines += block
         selected.append(key)
     message = "\n".join(lines)
-    payload = {"chat_id": CHAT_ID, "text": message, "parse_mode": "HTML", "disable_web_page_preview": True}
-    response = None
-    for attempt in range(1, 4):
-        try:
-            response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json=payload, timeout=30)
-            break
-        except requests.RequestException as error:
-            if attempt == 3:
-                raise
-            print(f"Telegram connection attempt {attempt} failed: {error}; retrying")
-            time.sleep(attempt * 5)
-    if not response.ok:
-        print(f"Telegram API error {response.status_code}: {response.text}")
-    response.raise_for_status()
+    telegram(message)
     seen.update(selected)
     with open(SEEN_PATH, "w", encoding="utf-8") as file:
         json.dump(sorted(seen), file)
