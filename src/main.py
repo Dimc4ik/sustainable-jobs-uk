@@ -83,6 +83,8 @@ def main():
     with open(SEEN_PATH, "w", encoding="utf-8") as file:
         json.dump(sorted(seen), file)
     response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": CHAT_ID, "text": "\n".join(lines)[:4090], "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=30)
+    if not response.ok:
+        print(f"Telegram API error {response.status_code}: {response.text}")
     response.raise_for_status()
     print(f"Published {len(fresh[:10])} vacancies")
     return 0
