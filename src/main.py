@@ -72,7 +72,8 @@ def main():
         if key not in seen:
             fresh.append((key, item))
     if not fresh:
-        print("No new suitable vacancies found")
+        telegram("🌱 <b>Вакансії у сфері сталого розвитку — UK</b>\n\nСьогодні нових відповідних вакансій не знайдено. Наступна перевірка — завтра о 08:00 за UK.")
+        print("No new suitable vacancies found; published status message")
         return 0
 
     lines = ["🌱 <b>Вакансії у сфері сталого розвитку — UK</b>", "", f"Оновлено: {now:%d.%m.%Y}", ""]
