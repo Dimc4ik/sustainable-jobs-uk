@@ -3,12 +3,14 @@ import html
 import os
 import json
 import sys
+import time
+import warnings
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import feedparser
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning
 
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
@@ -25,6 +27,7 @@ QUERIES = [
 ]
 BEGINNER = ("entry level", "entry-level", "junior", "graduate", "intern", "internship", "assistant", "trainee", "apprentice")
 BLOCKED = ("senior", "lead", "director", "head of", "principal", "manager")
+warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
 
 
 def rss_url(query):
@@ -85,7 +88,17 @@ def main():
         lines += block
         selected.append(key)
     message = "\n".join(lines)
-    response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": CHAT_ID, "text": message, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=30)
+    payload = {"chat_id": CHAT_ID, "text": message, "parse_mode": "HTML", "disable_web_page_preview": True}
+    response = None
+    for attempt in range(1, 4):
+        try:
+            response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json=payload, timeout=30)
+            break
+        except requests.RequestException as error:
+            if attempt == 3:
+                raise
+            print(f"Telegram connection attempt {attempt} failed: {error}; retrying")
+            time.sleep(attempt * 5)
     if not response.ok:
         print(f"Telegram API error {response.status_code}: {response.text}")
     response.raise_for_status()
