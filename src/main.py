@@ -27,6 +27,8 @@ QUERIES = [
 ]
 BEGINNER = ("entry level", "entry-level", "junior", "graduate", "intern", "internship", "assistant", "trainee", "apprentice")
 BLOCKED = ("senior", "lead", "director", "head of", "principal", "manager")
+JOB_TERMS = ("job", "jobs", "vacancy", "vacancies", "role", "roles", "career", "careers", "apply", "position", "recruit", "apprenticeship", "internship", "graduate scheme")
+NEWS_TERMS = ("minimum wage", "salary", "salaries", "survey", "crisis", "worklessness", "disappearing", "drop by", "lowest level", "can't find", "average")
 warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
 
 
@@ -47,6 +49,10 @@ def collect():
             summary = clean(entry.get("summary", ""))
             searchable = f"{title} {summary}".lower()
             if not any(word in searchable for word in BEGINNER):
+                continue
+            if not any(word in searchable for word in JOB_TERMS):
+                continue
+            if any(word in title.lower() for word in NEWS_TERMS):
                 continue
             if any(word in title.lower() for word in BLOCKED):
                 continue
@@ -79,10 +85,18 @@ def main():
         print("No new suitable vacancies found; published status message")
         return 0
 
-    lines = ["🌱 <b>Вакансії у сфері сталого розвитку — UK</b>", "", f"Оновлено: {now:%d.%m.%Y}", ""]
+    lines = ["🌱 <b>Вакансії у сфері сталого розвитку — UK</b>", f"🗓 {now:%d.%m.%Y}  •  Для початківців", ""]
     selected = []
-    for index, (key, item) in enumerate(fresh[:10], 1):
-        block = [f"<b>{index}. {html.escape(item['title'])}</b>", html.escape(item["summary"][:240].rstrip(" .")), f"🔗 <a href=\"{html.escape(item['link'], quote=True)}\">Переглянути вакансію</a>", ""]
+    for index, (key, item) in enumerate(fresh[:6], 1):
+        title = item["title"][:115].rstrip(" .")
+        summary = item["summary"]
+        if summary.lower().startswith(title.lower()):
+            summary = summary[len(title):].strip(" -:.")
+        summary = summary[:180].rstrip(" .")
+        block = [f"<b>{index}. {html.escape(title)}</b>", "🎓 Entry-level / Junior  •  📍 UK"]
+        if summary:
+            block.append(html.escape(summary))
+        block += [f"🔗 <a href=\"{html.escape(item['link'], quote=True)}\">Відкрити вакансію</a>", "────────────", ""]
         if len("\n".join(lines + block)) > 4000:
             break
         lines += block
