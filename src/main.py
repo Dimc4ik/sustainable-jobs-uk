@@ -55,7 +55,8 @@ def collect():
 
 def main():
     now = datetime.now(LONDON)
-    if not (8 <= now.hour < 9):
+    manual_run = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    if not manual_run and not (8 <= now.hour < 9):
         print(f"Not publishing: London time is {now:%H:%M}")
         return 0
     if not BOT_TOKEN or not CHAT_ID:
