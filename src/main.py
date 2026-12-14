@@ -77,16 +77,22 @@ def main():
         return 0
 
     lines = ["🌱 <b>Вакансії у сфері сталого розвитку — UK</b>", "", f"Оновлено: {now:%d.%m.%Y}", ""]
+    selected = []
     for index, (key, item) in enumerate(fresh[:10], 1):
-        lines += [f"<b>{index}. {html.escape(item['title'])}</b>", html.escape(item["summary"][:240].rstrip(" .")), f"🔗 <a href=\"{html.escape(item['link'], quote=True)}\">Переглянути вакансію</a>", ""]
-        seen.add(key)
-    with open(SEEN_PATH, "w", encoding="utf-8") as file:
-        json.dump(sorted(seen), file)
-    response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": CHAT_ID, "text": "\n".join(lines)[:4090], "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=30)
+        block = [f"<b>{index}. {html.escape(item['title'])}</b>", html.escape(item["summary"][:240].rstrip(" .")), f"🔗 <a href=\"{html.escape(item['link'], quote=True)}\">Переглянути вакансію</a>", ""]
+        if len("\n".join(lines + block)) > 4000:
+            break
+        lines += block
+        selected.append(key)
+    message = "\n".join(lines)
+    response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": CHAT_ID, "text": message, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=30)
     if not response.ok:
         print(f"Telegram API error {response.status_code}: {response.text}")
     response.raise_for_status()
-    print(f"Published {len(fresh[:10])} vacancies")
+    seen.update(selected)
+    with open(SEEN_PATH, "w", encoding="utf-8") as file:
+        json.dump(sorted(seen), file)
+    print(f"Published {len(selected)} vacancies")
     return 0
 
 
