@@ -65,7 +65,7 @@ def collect_greenjobs():
         if not early or any(word in title.lower() for word in BLOCKED) or not any(word in text for word in SUSTAINABILITY_TERMS):
             continue
         job_id = str(job.get("id", "")).split(":")[-1]
-        result.append({"title": title, "summary": clean(job.get("summary", "")), "link": f"https://www.greenjobs.co.uk/uk/jobs/gj-{job_id}/", "source": "GreenJobs UK"})
+        result.append({"title": title, "summary": clean(job.get("summary", "")), "link": f"https://www.greenjobs.co.uk/uk/jobs/gj-{job_id}/", "source": "GreenJobs UK", "employer": clean(job.get("employer", "")), "location": clean(job.get("location", "UK")), "salary": clean(job.get("sal_text", ""))})
     return result
 
 
@@ -79,7 +79,7 @@ def collect_isep():
         if not any(word in title.lower() for word in ("junior", "graduate", "assistant", "intern", "trainee", "apprentice", "entry")):
             continue
         card = anchor.find_parent(class_=lambda value: value and "job-teaser" in (" ".join(value) if isinstance(value, list) else value))
-        result.append({"title": title, "summary": clean(card.get_text(" ") if card else title), "link": "https://www.isepjobs.org" + anchor["href"], "source": "ISEP Jobs"})
+        result.append({"title": title, "summary": clean(card.get_text(" ") if card else title), "link": "https://www.isepjobs.org" + anchor["href"], "source": "ISEP Jobs", "employer": "", "location": "UK", "salary": ""})
     return result
 
 
@@ -150,7 +150,12 @@ def main():
         if summary.lower().startswith(title.lower()):
             summary = summary[len(title):].strip(" -:.")
         summary = summary[:180].rstrip(" .")
-        block = [f"<b>{index}. {html.escape(title)}</b>", "🎓 Entry-level / Junior  •  📍 UK"]
+        meta = f"🎓 Entry-level / Junior  •  📍 {html.escape(item.get('location') or 'UK')}"
+        block = [f"<b>{index}. {html.escape(title)}</b>", meta]
+        if item.get("employer"):
+            block.append(f"🏢 {html.escape(item['employer'])}")
+        if item.get("salary"):
+            block.append(f"💷 {html.escape(item['salary'])}")
         if summary:
             block.append(html.escape(summary))
         block += [f"🔗 <a href=\"{html.escape(item['link'], quote=True)}\">Відкрити вакансію</a>", "────────────", ""]
