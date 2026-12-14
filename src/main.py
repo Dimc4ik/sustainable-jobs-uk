@@ -1,0 +1,90 @@
+import hashlib
+import html
+import os
+import json
+import sys
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import feedparser
+import requests
+from bs4 import BeautifulSoup
+
+BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
+CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
+SEEN_PATH = os.environ.get("SEEN_PATH", "seen.json")
+LONDON = ZoneInfo("Europe/London")
+QUERIES = [
+    "UK sustainability jobs entry level OR junior OR graduate",
+    "UK ESG jobs assistant OR analyst OR coordinator",
+    "UK climate jobs graduate OR junior OR assistant",
+    "UK environmental jobs entry level OR graduate",
+    "UK renewable energy jobs graduate OR junior",
+    "UK green finance jobs junior OR analyst",
+    "UK CSR responsible business jobs assistant OR graduate",
+]
+BEGINNER = ("entry level", "entry-level", "junior", "graduate", "intern", "internship", "assistant", "trainee", "apprentice")
+BLOCKED = ("senior", "lead", "director", "head of", "principal", "manager")
+
+
+def rss_url(query):
+    from urllib.parse import quote_plus
+    return "https://news.google.com/rss/search?q=" + quote_plus(query) + "&hl=en-GB&gl=GB&ceid=GB:en"
+
+
+def clean(text):
+    return " ".join(BeautifulSoup(text or "", "html.parser").get_text(" ").split())
+
+
+def collect():
+    items = {}
+    for query in QUERIES:
+        for entry in feedparser.parse(rss_url(query)).entries:
+            title = clean(entry.get("title", ""))
+            summary = clean(entry.get("summary", ""))
+            searchable = f"{title} {summary}".lower()
+            if not any(word in searchable for word in BEGINNER):
+                continue
+            if any(word in title.lower() for word in BLOCKED):
+                continue
+            link = entry.get("link", "")
+            key = hashlib.sha256((title.lower() + link).encode()).hexdigest()
+            items[key] = {"title": title, "summary": summary, "link": link}
+    return list(items.items())[:12]
+
+
+def main():
+    now = datetime.now(LONDON)
+    if not (8 <= now.hour < 9):
+        print(f"Not publishing: London time is {now:%H:%M}")
+        return 0
+    if not BOT_TOKEN or not CHAT_ID:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required")
+
+    try:
+        with open(SEEN_PATH, encoding="utf-8") as file:
+            seen = set(json.load(file))
+    except FileNotFoundError:
+        seen = set()
+    fresh = []
+    for key, item in collect():
+        if key not in seen:
+            fresh.append((key, item))
+    if not fresh:
+        print("No new suitable vacancies found")
+        return 0
+
+    lines = ["🌱 <b>Вакансії у сфері сталого розвитку — UK</b>", "", f"Оновлено: {now:%d.%m.%Y}", ""]
+    for index, (key, item) in enumerate(fresh[:10], 1):
+        lines += [f"<b>{index}. {html.escape(item['title'])}</b>", html.escape(item["summary"][:240].rstrip(" .")), f"🔗 <a href=\"{html.escape(item['link'], quote=True)}\">Переглянути вакансію</a>", ""]
+        seen.add(key)
+    with open(SEEN_PATH, "w", encoding="utf-8") as file:
+        json.dump(sorted(seen), file)
+    response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": CHAT_ID, "text": "\n".join(lines)[:4090], "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=30)
+    response.raise_for_status()
+    print(f"Published {len(fresh[:10])} vacancies")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
