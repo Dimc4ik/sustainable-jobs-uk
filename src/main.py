@@ -30,6 +30,9 @@ BLOCKED = ("senior", "lead", "director", "head of", "principal", "manager")
 JOB_TERMS = ("job", "jobs", "vacancy", "vacancies", "role", "roles", "career", "careers", "apply", "position", "recruit", "apprenticeship", "internship", "graduate scheme")
 SUSTAINABILITY_TERMS = ("sustainab", "esg", "climate", "environment", "renewable", "green job", "carbon", "net zero", "biodiversity", "energy transition", "csr", "circular economy")
 NEWS_TERMS = ("minimum wage", "salary", "salaries", "survey", "crisis", "worklessness", "disappearing", "drop by", "lowest level", "can't find", "average", "ai rise", "ai is", "study finds", "graduates struggle", "unemployment", "insider advice", "future-proof", "young britons", "employers call")
+ROLE_TERMS = ("analyst", "assistant", "coordinator", "consultant", "officer", "engineer", "intern", "internship", "trainee", "apprentice", "researcher", "specialist", "advisor", "adviser", "graduate programme", "graduate scheme", "project officer", "project assistant")
+GUIDE_TERMS = ("careers in", "career tips", "career advice", "tips for students", "find a graduate job", "how to work in", "future careers")
+UK_TERMS = ("uk", "united kingdom", "england", "scotland", "wales", "london", "manchester", "bristol", "birmingham")
 warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
 
 
@@ -52,11 +55,17 @@ def collect():
             title_lower = title.lower()
             if not any(word in searchable for word in BEGINNER):
                 continue
-            if not any(word in title_lower for word in JOB_TERMS):
+            if not any(word in title_lower for word in JOB_TERMS) or not any(word in title_lower for word in ROLE_TERMS):
                 continue
             if not any(word in title_lower for word in SUSTAINABILITY_TERMS):
                 continue
             if any(word in title_lower for word in NEWS_TERMS):
+                continue
+            if any(phrase in title_lower for phrase in GUIDE_TERMS):
+                continue
+            if "united states" in searchable or "stanford" in searchable:
+                continue
+            if not any(word in searchable for word in UK_TERMS):
                 continue
             if any(word in title_lower for word in BLOCKED):
                 continue
@@ -68,11 +77,12 @@ def collect():
 
 def main():
     now = datetime.now(LONDON)
+    preview = "--preview" in sys.argv
     manual_run = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-    if not manual_run and not (8 <= now.hour < 9):
+    if not preview and not manual_run and not (8 <= now.hour < 9):
         print(f"Not publishing: London time is {now:%H:%M}")
         return 0
-    if not BOT_TOKEN or not CHAT_ID:
+    if not preview and (not BOT_TOKEN or not CHAT_ID):
         raise RuntimeError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required")
 
     try:
@@ -84,6 +94,11 @@ def main():
     for key, item in collect():
         if key not in seen:
             fresh.append((key, item))
+    if preview:
+        print(f"Preview: {len(fresh)} candidate(s)")
+        for index, (_, item) in enumerate(fresh[:20], 1):
+            print(f"\n{index}. {item['title']}\n   {item['link']}\n   {item['summary'][:300]}")
+        return 0
     if not fresh:
         telegram("🌱 <b>Вакансії у сфері сталого розвитку — UK</b>\n\nСьогодні нових відповідних вакансій не знайдено. Наступна перевірка — завтра о 08:00 за UK.")
         print("No new suitable vacancies found; published status message")
