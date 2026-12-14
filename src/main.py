@@ -94,7 +94,7 @@ def collect():
         for item in entries:
             key = hashlib.sha256((item["title"].lower() + item["link"]).encode()).hexdigest()
             items[key] = item
-    return list(items.items())[:20]
+    return list(items.items())
 
 
 def telegram(text):
