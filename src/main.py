@@ -28,7 +28,8 @@ QUERIES = [
 BEGINNER = ("entry level", "entry-level", "junior", "graduate", "intern", "internship", "assistant", "trainee", "apprentice")
 BLOCKED = ("senior", "lead", "director", "head of", "principal", "manager")
 JOB_TERMS = ("job", "jobs", "vacancy", "vacancies", "role", "roles", "career", "careers", "apply", "position", "recruit", "apprenticeship", "internship", "graduate scheme")
-NEWS_TERMS = ("minimum wage", "salary", "salaries", "survey", "crisis", "worklessness", "disappearing", "drop by", "lowest level", "can't find", "average")
+SUSTAINABILITY_TERMS = ("sustainab", "esg", "climate", "environment", "renewable", "green job", "carbon", "net zero", "biodiversity", "energy transition", "csr", "circular economy")
+NEWS_TERMS = ("minimum wage", "salary", "salaries", "survey", "crisis", "worklessness", "disappearing", "drop by", "lowest level", "can't find", "average", "ai rise", "ai is", "study finds", "graduates struggle", "unemployment", "insider advice", "future-proof", "young britons", "employers call")
 warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
 
 
@@ -48,13 +49,16 @@ def collect():
             title = clean(entry.get("title", ""))
             summary = clean(entry.get("summary", ""))
             searchable = f"{title} {summary}".lower()
+            title_lower = title.lower()
             if not any(word in searchable for word in BEGINNER):
                 continue
-            if not any(word in searchable for word in JOB_TERMS):
+            if not any(word in title_lower for word in JOB_TERMS):
                 continue
-            if any(word in title.lower() for word in NEWS_TERMS):
+            if not any(word in title_lower for word in SUSTAINABILITY_TERMS):
                 continue
-            if any(word in title.lower() for word in BLOCKED):
+            if any(word in title_lower for word in NEWS_TERMS):
+                continue
+            if any(word in title_lower for word in BLOCKED):
                 continue
             link = entry.get("link", "")
             key = hashlib.sha256((title.lower() + link).encode()).hexdigest()
