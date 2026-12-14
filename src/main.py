@@ -1,6 +1,7 @@
 import hashlib
 import html
 import os
+import re
 import json
 import sys
 import time
@@ -16,6 +17,10 @@ BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 SEEN_PATH = os.environ.get("SEEN_PATH", "seen.json")
 LONDON = ZoneInfo("Europe/London")
+DAILY_LIMIT = 20
+PAGE_SIZE = 5
+MESSAGE_LIMIT = 4096
+DIGEST_TITLE = "🌱 Вакансії зі сталого розвитку · UK"
 HEADERS = {"User-Agent": "SustainableCareersUK/1.0 (+https://github.com/Dimc4ik/sustainable-jobs-uk)"}
 QUERIES = [
     'UK "sustainability coordinator" job',
@@ -97,20 +102,167 @@ def collect():
     return list(items.items())
 
 
-def telegram(text):
-    payload = {"chat_id": CHAT_ID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
+def telegram_request(method, payload):
     for attempt in range(1, 4):
         try:
-            response = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json=payload, timeout=30)
-            if not response.ok:
-                print(f"Telegram API error {response.status_code}: {response.text}")
-            response.raise_for_status()
-            return
-        except requests.RequestException as error:
+            response = requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/{method}",
+                json=payload,
+                timeout=30,
+            )
+        except requests.ConnectTimeout:
             if attempt == 3:
-                raise
-            print(f"Telegram connection attempt {attempt} failed: {error}; retrying")
+                raise RuntimeError(f"Telegram {method}: connection timed out") from None
             time.sleep(attempt * 5)
+            continue
+        except requests.RequestException:
+            # A send may already have succeeded after a read timeout. Don't resend blindly.
+            raise RuntimeError(f"Telegram {method}: network error") from None
+        if response.status_code == 429 and attempt < 3:
+            delay = response.json().get("parameters", {}).get("retry_after", attempt * 5)
+            time.sleep(max(1, delay))
+            continue
+        if not response.ok:
+            raise RuntimeError(f"Telegram {method}: HTTP {response.status_code}")
+        return response.json()["result"]
+
+
+def telegram(text, *, silent=False, keyboard=None):
+    payload = {
+        "chat_id": CHAT_ID,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+        "disable_notification": silent,
+    }
+    if keyboard:
+        payload["reply_markup"] = keyboard
+    return telegram_request("sendMessage", payload)
+
+
+def message_link(message):
+    chat = message["chat"]
+    if chat["type"] not in {"channel", "supergroup"}:
+        return None
+    if chat.get("username"):
+        base = chat["username"]
+    else:
+        chat_id = str(chat["id"])
+        if not chat_id.startswith("-100"):
+            return None
+        base = f"c/{chat_id[4:]}"
+    return f"https://t.me/{base}/{message['message_id']}"
+
+
+def shorten(text, limit):
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text
+    prefix = text[:limit - 1]
+    boundary = prefix.rfind(" ")
+    if boundary >= limit * 0.7:
+        prefix = prefix[:boundary]
+    return prefix.rstrip(" ,.;:") + "…"
+
+
+def card(index, item):
+    title = item["title"]
+    summary = item.get("summary") or ""
+    if summary.lower().startswith(title.lower()):
+        summary = summary[len(title):].lstrip(" -:–—.")
+    title = html.escape(shorten(title, 110))
+    details = [
+        shorten(item.get("employer"), 64),
+        shorten(item.get("location"), 64),
+        shorten(item.get("salary"), 64),
+    ]
+    lines = [f"<b>{index}. {title}</b>"]
+    if any(details):
+        lines.append(" · ".join(html.escape(detail) for detail in details if detail))
+    if summary:
+        lines.append(html.escape(shorten(summary, 120)))
+    link = html.escape(item["link"], quote=True)
+    lines.append(f'<a href="{link}">Переглянути вакансію ↗</a>')
+    return "\n".join(lines)
+
+
+def plain_text(markup):
+    return html.unescape(re.sub(r"<[^>]+>", "", markup))
+
+
+def telegram_length(markup):
+    return len(plain_text(markup).encode("utf-16-le")) // 2
+
+
+def digest_header(now, total, start, end, number, page_total):
+    metadata = f"{now:%d.%m.%Y} · Junior / Entry level"
+    label = f"{start}–{end} із {total} · Сторінка {number}/{page_total}"
+    return f"<b>{DIGEST_TITLE}</b>\n{metadata}\n{label}"
+
+
+def digest_pages(fresh, now):
+    selected = fresh[:DAILY_LIMIT]
+    total = len(selected)
+    # Reserve space for the largest possible header before the page count is known.
+    reserve = telegram_length(digest_header(now, total, total, total, total, total)) + 2
+    chunks = []
+    chunk, size = [], reserve
+    for index, (key, item) in enumerate(selected, 1):
+        block = card(index, item)
+        cost = telegram_length(block) + 2
+        if chunk and (len(chunk) == PAGE_SIZE or size + cost > MESSAGE_LIMIT):
+            chunks.append(chunk)
+            chunk, size = [], reserve
+        chunk.append((key, block))
+        size += cost
+    if chunk:
+        chunks.append(chunk)
+
+    result, first = [], 1
+    for number, page in enumerate(chunks, 1):
+        last = first + len(page) - 1
+        header = digest_header(now, total, first, last, number, len(chunks))
+        result.append(("\n\n".join([header] + [block for _, block in page]), [key for key, _ in page]))
+        first = last + 1
+    return result
+
+
+def save_seen(seen):
+    # Write atomically so an interrupted save doesn't corrupt duplicate history.
+    temporary = f"{SEEN_PATH}.tmp"
+    with open(temporary, "w", encoding="utf-8") as file:
+        json.dump(sorted(seen), file)
+    os.replace(temporary, SEEN_PATH)
+
+
+def publish_pages(pages, seen):
+    messages = []
+    try:
+        for index, (text, keys) in enumerate(pages):
+            url = message_link(messages[0]) if messages else None
+            keyboard = {"inline_keyboard": [[{"text": "↖ До першої сторінки", "url": url}]]} if url else None
+            if index:
+                time.sleep(1.1)
+            messages.append(telegram(text, silent=index > 0, keyboard=keyboard))
+            seen.update(keys)
+            save_seen(seen)
+    finally:
+        if len(messages) > 1:
+            buttons = [
+                {"text": f"{number} →", "url": url}
+                for number, message in enumerate(messages[1:], 2)
+                if (url := message_link(message))
+            ]
+            if buttons:
+                try:
+                    time.sleep(1.1)
+                    telegram_request("editMessageReplyMarkup", {
+                        "chat_id": CHAT_ID,
+                        "message_id": messages[0]["message_id"],
+                        "reply_markup": {"inline_keyboard": [buttons]},
+                    })
+                except RuntimeError as error:
+                    print(f"Pages published without jump links: {error}")
 
 
 def main():
@@ -128,47 +280,21 @@ def main():
             seen = set(json.load(file))
     except FileNotFoundError:
         seen = set()
-    fresh = []
-    for key, item in collect():
-        if key not in seen:
-            fresh.append((key, item))
+    fresh = [(key, item) for key, item in collect() if key not in seen]
+    pages = digest_pages(fresh, now)
     if preview:
-        print(f"Preview: {len(fresh)} candidate(s)")
-        for index, (_, item) in enumerate(fresh[:20], 1):
-            print(f"\n{index}. {item['title']}\n   {item['link']}\n   {item['summary'][:300]}")
+        print(f"Preview: {len(fresh)} candidate(s), {len(pages)} page(s)")
+        for text, _ in pages:
+            text = re.sub(r'<a href="([^"]+)">[^<]+</a>', r"\1", text)
+            print(f"\n{plain_text(text)}")
         return 0
-    if not fresh:
-        telegram("🌱 <b>Вакансії у сфері сталого розвитку — UK</b>\n\nСьогодні нових відповідних вакансій не знайдено. Наступна перевірка — завтра о 08:00 за UK.")
+    if not pages:
+        telegram(f"<b>{DIGEST_TITLE}</b>\n\nСьогодні нових відповідних вакансій не знайдено.")
         print("No new suitable vacancies found; published status message")
         return 0
 
-    lines = ["🌱 <b>Вакансії у сфері сталого розвитку — UK</b>", f"🗓 {now:%d.%m.%Y}  •  Для початківців", ""]
-    selected = []
-    for index, (key, item) in enumerate(fresh[:6], 1):
-        title = item["title"][:115].rstrip(" .")
-        summary = item["summary"]
-        if summary.lower().startswith(title.lower()):
-            summary = summary[len(title):].strip(" -:.")
-        summary = summary[:180].rstrip(" .")
-        meta = f"🎓 Entry-level / Junior  •  📍 {html.escape(item.get('location') or 'UK')}"
-        block = [f"<b>{index}. {html.escape(title)}</b>", meta]
-        if item.get("employer"):
-            block.append(f"🏢 {html.escape(item['employer'])}")
-        if item.get("salary"):
-            block.append(f"💷 {html.escape(item['salary'])}")
-        if summary:
-            block.append(html.escape(summary))
-        block += [f"🔗 <a href=\"{html.escape(item['link'], quote=True)}\">Відкрити вакансію</a>", "────────────", ""]
-        if len("\n".join(lines + block)) > 4000:
-            break
-        lines += block
-        selected.append(key)
-    message = "\n".join(lines)
-    telegram(message)
-    seen.update(selected)
-    with open(SEEN_PATH, "w", encoding="utf-8") as file:
-        json.dump(sorted(seen), file)
-    print(f"Published {len(selected)} vacancies")
+    publish_pages(pages, seen)
+    print(f"Published {sum(len(keys) for _, keys in pages)} vacancies across {len(pages)} page(s)")
     return 0
 
 
