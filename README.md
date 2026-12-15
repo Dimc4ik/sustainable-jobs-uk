@@ -1,6 +1,6 @@
 # Sustainable Careers UK Telegram Bot
 
-Безкоштовний збирач вакансій для Telegram-каналу. Публікує щоденну добірку о 08:00 за лондонським часом через GitHub Actions.
+Безкоштовний збирач вакансій для Telegram-каналу. Публікує щоденну добірку об 11:20 за лондонським часом через GitHub Actions.
 
 ## Налаштування
 
@@ -18,7 +18,7 @@ python3 -m pip install -r requirements.txt
 TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=@channel python3 src/main.py
 ```
 
-GitHub Actions планує один запуск щодня о 08:00 за `Europe/London`. Якщо запуск затримується в черзі GitHub, скрипт публікує добірку після старту.
+GitHub Actions планує один запуск щодня об 11:20 за `Europe/London`. Якщо запуск затримується в черзі GitHub, скрипт публікує добірку після старту.
 
 ## Як виглядає добірка
 
