@@ -268,8 +268,8 @@ def publish_pages(pages, seen):
 def main():
     now = datetime.now(LONDON)
     preview = "--preview" in sys.argv
-    manual_run = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-    if not preview and not manual_run and not (8 <= now.hour < 9):
+    github_run = os.environ.get("GITHUB_EVENT_NAME") in {"schedule", "workflow_dispatch"}
+    if not preview and not github_run and not (8 <= now.hour < 9):
         print(f"Not publishing: London time is {now:%H:%M}")
         return 0
     if not preview and (not BOT_TOKEN or not CHAT_ID):

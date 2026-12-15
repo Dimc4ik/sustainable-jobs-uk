@@ -18,7 +18,7 @@ python3 -m pip install -r requirements.txt
 TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=@channel python3 src/main.py
 ```
 
-GitHub Actions запускає скрипт щогодини, а він публікує лише в інтервалі 08:00–08:09 за `Europe/London`, тому перехід на літній/зимовий час враховується автоматично.
+GitHub Actions планує один запуск щодня о 08:00 за `Europe/London`. Якщо запуск затримується в черзі GitHub, скрипт публікує добірку після старту.
 
 ## Як виглядає добірка
 
