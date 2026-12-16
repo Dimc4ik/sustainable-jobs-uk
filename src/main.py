@@ -136,9 +136,70 @@ def collect_countryside():
     return collect_specialist_board("https://www.countryside-jobs.com/jobs/grade/entry-level", "Countryside Jobs Service", "article.job h2.listing-title a[href^='/job/']")
 
 
+EMPLOYER_BOARDS = (
+    ("Systemiq", "systemiq"),
+    ("Watershed", "watershed"),
+    ("CarbonChain", "carbonchain"),
+    ("OVO Energy", "ovoenergy"),
+    ("Octus", "octus"),
+    ("Octopus Energy", "octoenergy"),
+)
+UK_BOARD_LOCATION = re.compile(
+    r"\b(?:uk|gb|united kingdom|england|scotland|wales|northern ireland|"
+    r"london|edinburgh|glasgow|belfast|cardiff|bristol|manchester|slough)\b", re.I
+)
+EARLY_BOARD_ROLE = re.compile(
+    r"\b(?:junior|graduate|assistant|intern(?:ship)?|trainee(?:ship)?|apprentice(?:ship)?|entry[- ]level)\b", re.I
+)
+
+
+def collect_employer_board(employer, board):
+    if board == "octoenergy":
+        url = f"https://api.lever.co/v0/postings/{board}?mode=json"
+    else:
+        url = f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs"
+    response = requests.get(url, headers=HEADERS, timeout=15)
+    response.raise_for_status()
+    data = response.json()
+    result = []
+    for posting in data if board == "octoenergy" else data["jobs"]:
+        if board == "octoenergy":
+            title = posting["text"]
+            locations = posting["categories"]
+            location = " / ".join(locations.get("allLocations") or [locations.get("location") or ""])
+            link = posting["hostedUrl"]
+        else:
+            title = posting["title"]
+            location = (posting.get("location") or {}).get("name") or ""
+            link = posting["absolute_url"]
+        if not UK_BOARD_LOCATION.search(location) or not EARLY_BOARD_ROLE.search(title):
+            continue
+        if re.search(r"\b(?:senior|lead|principal|manager|director|head|speculative)\b", title, re.I):
+            continue
+        if board == "octus" and not any(term in title.lower() for term in SUSTAINABILITY_TERMS):
+            continue
+        result.append({"title": title, "link": link, "source": employer,
+                       "employer": employer, "location": location, "salary": "", "summary": ""})
+    return result
+
+
+def collect_employer_boards():
+    entries = []
+    for employer, board in EMPLOYER_BOARDS:
+        try:
+            matches = collect_employer_board(employer, board)
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            print(f"Source unavailable or format changed: {employer}")
+            continue
+        print(f"{employer}: {len(matches)} matching vacancy(s)")
+        entries.extend(matches)
+    return entries
+
+
 def collect():
     items = {}
-    for source in (collect_greenjobs, collect_isep, collect_environmentjob, collect_countryside):
+    for source in (collect_greenjobs, collect_isep, collect_environmentjob, collect_countryside,
+                   collect_employer_boards):
         try:
             entries = source()
         except requests.RequestException as error:

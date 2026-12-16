@@ -28,6 +28,7 @@ class JobSelectionTests(unittest.TestCase):
         self.telegram = self.enterContext(patch.object(bot, "telegram"))
         self.enterContext(patch.object(bot, "collect_environmentjob", return_value=[]))
         self.enterContext(patch.object(bot, "collect_countryside", return_value=[]))
+        self.enterContext(patch.object(bot, "collect_employer_boards", return_value=[]))
         self.enterContext(patch.dict("os.environ", {"GITHUB_EVENT_NAME": "workflow_dispatch"}))
         self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
