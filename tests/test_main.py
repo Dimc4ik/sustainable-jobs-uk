@@ -4,6 +4,7 @@ import io
 import json
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -25,8 +26,24 @@ class JobSelectionTests(unittest.TestCase):
         self.history = Path(folder.name) / "seen.json"
         self.enterContext(patch.object(bot, "SEEN_PATH", str(self.history)))
         self.telegram = self.enterContext(patch.object(bot, "telegram"))
+        self.enterContext(patch.object(bot, "collect_environmentjob", return_value=[]))
+        self.enterContext(patch.object(bot, "collect_countryside", return_value=[]))
         self.enterContext(patch.dict("os.environ", {"GITHUB_EVENT_NAME": "workflow_dispatch"}))
         self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def test_scheduled_slot_matches_london_summer_and_winter(self):
+        self.assertEqual(bot.scheduled_slot(datetime(2026, 7, 1, tzinfo=bot.LONDON)), "20 10 * * *")
+        self.assertEqual(bot.scheduled_slot(datetime(2026, 12, 1, tzinfo=bot.LONDON)), "20 11 * * *")
+
+    def test_early_schedule_does_not_publish(self):
+        with (
+            patch.dict("os.environ", {"GITHUB_EVENT_NAME": "schedule", "DIGEST_CRON": "20 11 * * *"}),
+            patch.object(bot, "datetime") as clock,
+            patch("sys.argv", ["src/main.py"]),
+        ):
+            clock.now.return_value = datetime(2026, 12, 16, 5, 5, tzinfo=bot.LONDON)
+            self.assertEqual(bot.main(), 0)
+        self.telegram.assert_not_called()
 
     def test_preview_finds_fresh_isep_job_after_twenty_seen_greenjobs(self):
         old_jobs = [

@@ -6,6 +6,7 @@ import json
 import sys
 import time
 import warnings
+from urllib.parse import urljoin
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -88,9 +89,56 @@ def collect_isep():
     return result
 
 
+def collect_specialist_board(url, source, selector):
+    response = requests.get(url, headers=HEADERS, timeout=30)
+    response.raise_for_status()
+    soup = BeautifulSoup(response.text, "html.parser")
+    result = []
+    for anchor in soup.select(selector):
+        heading = anchor.select_one("h3.ci-post-title") or anchor
+        title = plain_text(heading.get_text(" ", strip=True))
+        if not re.search(r"\b(?:junior|graduate|assistant|intern(?:ship)?|trainee(?:ship)?|apprentice(?:ship)?|entry[- ]level)\b", title, re.I):
+            continue
+        if re.search(r"\b(?:senior|principal|volunteer|unpaid|manager|director)\b", title, re.I):
+            continue
+        card = anchor.find_parent("article") or anchor
+        detail = card.select_one(".leading-6")
+        fields = list(detail.find_all("div", recursive=False)) if detail else []
+        employer = fields[0].get_text(" ", strip=True) if fields else ""
+        metadata = fields[1].find_all("div", recursive=False) if len(fields) > 1 else []
+        location = metadata[0].get_text(" ", strip=True) if metadata else ""
+        salary = metadata[1].get_text(" ", strip=True) if len(metadata) > 1 else ""
+        closing = None
+        for field in card.select("p, ul.details li"):
+            label, _, value = field.get_text(" ", strip=True).partition(":")
+            if label == "Location":
+                location = value.strip()
+            if label == "Salary":
+                salary = value.strip()
+            if label == "Closing Date":
+                closing = value.strip()
+        if closing and re.fullmatch(r"\d{2}/\d{2}/\d{4}", closing):
+            if datetime.strptime(closing, "%d/%m/%Y").date() < datetime.now(LONDON).date():
+                continue
+        if source == "Countryside Jobs Service":
+            title, _, employer = title.rpartition(" - ") if " - " in title else (title, "", "")
+        result.append({"title": title, "link": urljoin(response.url, anchor["href"]),
+                       "source": source, "employer": employer, "location": location,
+                       "salary": salary, "summary": ""})
+    return result
+
+
+def collect_environmentjob():
+    return collect_specialist_board("https://environmentjob.co.uk/", "Environmentjob", "a.card:has(h3.ci-post-title)[href*='/jobs/']")
+
+
+def collect_countryside():
+    return collect_specialist_board("https://www.countryside-jobs.com/jobs/grade/entry-level", "Countryside Jobs Service", "article.job h2.listing-title a[href^='/job/']")
+
+
 def collect():
     items = {}
-    for source in (collect_greenjobs, collect_isep):
+    for source in (collect_greenjobs, collect_isep, collect_environmentjob, collect_countryside):
         try:
             entries = source()
         except requests.RequestException as error:
@@ -265,10 +313,34 @@ def publish_pages(pages, seen):
                     print(f"Pages published without jump links: {error}")
 
 
+def scheduled_slot(now):
+    utc_hour = 10 if now.dst() else 11
+    return f"20 {utc_hour} * * *"
+
+
+def fresh_jobs(entries, seen):
+    def identity(item):
+        return tuple(sorted(re.findall(r"\w+", item["title"].casefold())))
+
+    published_titles = {identity(item) for key, item in entries if key in seen}
+    result = []
+    for key, item in entries:
+        title = identity(item)
+        if title not in published_titles:
+            result.append((key, item))
+            published_titles.add(title)
+    return result
+
+
 def main():
     now = datetime.now(LONDON)
     preview = "--preview" in sys.argv
-    github_run = os.environ.get("GITHUB_EVENT_NAME") in {"schedule", "workflow_dispatch"}
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    if not preview and event == "schedule":
+        if os.environ.get("DIGEST_CRON") != scheduled_slot(now) or (now.hour, now.minute) < (11, 20):
+            print(f"Skipping schedule outside the selected London slot ({now:%H:%M %Z})")
+            return 0
+    github_run = event in {"schedule", "workflow_dispatch"}
     if not preview and not github_run and not (8 <= now.hour < 9):
         print(f"Not publishing: London time is {now:%H:%M}")
         return 0
@@ -280,7 +352,7 @@ def main():
             seen = set(json.load(file))
     except FileNotFoundError:
         seen = set()
-    fresh = [(key, item) for key, item in collect() if key not in seen]
+    fresh = fresh_jobs(collect(), seen)
     pages = digest_pages(fresh, now)
     if preview:
         print(f"Preview: {len(fresh)} candidate(s), {len(pages)} page(s)")

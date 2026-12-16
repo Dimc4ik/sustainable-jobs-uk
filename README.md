@@ -18,7 +18,7 @@ python3 -m pip install -r requirements.txt
 TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=@channel python3 src/main.py
 ```
 
-GitHub Actions планує один запуск щодня об 11:20 за `Europe/London`. Якщо запуск затримується в черзі GitHub, скрипт публікує добірку після старту.
+GitHub Actions має два розклади UTC. Скрипт вибирає той, що відповідає 11:20 за `Europe/London`, і пропускає передчасні запуски. Якщо обраний запуск затримується в черзі GitHub, добірка виходить після старту.
 
 ## Як виглядає добірка
 
